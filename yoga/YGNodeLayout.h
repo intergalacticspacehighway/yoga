@@ -25,7 +25,8 @@ YG_EXPORT bool YGNodeLayoutGetHadOverflow(YGNodeConstRef node);
 // Get the computed values for these nodes after performing layout. If they were
 // set using point values then the returned value will be the same as
 // YGNodeStyleGetXXX. However if they were set using a percentage value then the
-// returned value is the computed value used during layout.
+// returned value is the computed value used during layout. An auto margin
+// returns the space it takes in the layout.
 YG_EXPORT float YGNodeLayoutGetMargin(YGNodeConstRef node, YGEdge edge);
 YG_EXPORT float YGNodeLayoutGetBorder(YGNodeConstRef node, YGEdge edge);
 YG_EXPORT float YGNodeLayoutGetPadding(YGNodeConstRef node, YGEdge edge);

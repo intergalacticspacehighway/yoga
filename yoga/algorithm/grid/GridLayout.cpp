@@ -20,6 +20,38 @@ namespace facebook::yoga {
 
 namespace {
 
+// Gives the positive free space of a grid item on `axis` to its auto margins,
+// in equal shares when both are auto, and sets their used values in its
+// layout. Returns the start margin, and leaves in `freeSpace` what is left to
+// align the item with.
+float resolveAutoMargins(
+    yoga::Node* const item,
+    const FlexDirection axis,
+    const Direction direction,
+    float& freeSpace) {
+  const auto& style = item->style();
+  const bool autoStart = style.inlineStartMarginIsAuto(axis, direction);
+  const bool autoEnd = style.inlineEndMarginIsAuto(axis, direction);
+  if (!autoStart && !autoEnd) {
+    return 0.0f;
+  }
+
+  const float autoSpace = yoga::maxOrDefined(0.0f, freeSpace);
+  const float startMargin =
+      autoStart ? (autoEnd ? autoSpace / 2 : autoSpace) : 0.0f;
+  const float endMargin = autoEnd ? autoSpace - startMargin : 0.0f;
+  if (freeSpace > 0.0f) {
+    freeSpace = 0.0f;
+  }
+  if (autoStart) {
+    item->setLayoutMargin(startMargin, inlineStartEdge(axis, direction));
+  }
+  if (autoEnd) {
+    item->setLayoutMargin(endMargin, inlineEndEdge(axis, direction));
+  }
+  return startMargin;
+}
+
 // boundAxis() for a content-box size. The min and max dimensions and the
 // padding and border floor that boundAxis() applies are border-box sizes.
 float boundContentBoxAxis(
@@ -459,26 +491,12 @@ void calculateGridLayoutInternal(
         item.node->getLayout().measuredDimension(Dimension::Width);
     auto freeSpaceInlineAxisItem = containingBlockWidth - actualItemWidth -
         marginInlineStart - marginInlineEnd;
-    float startAutoMarginOffset = 0.0f;
     // https://www.w3.org/TR/css-grid-1/#auto-margins
     // auto margins in either axis absorb positive free space prior to alignment
     // via the box alignment properties, thereby disabling the effects of any
     // self-alignment properties in that axis.
-    if (freeSpaceInlineAxisItem > 0.0f) {
-      if (itemStyle.inlineStartMarginIsAuto(FlexDirection::Row, direction) &&
-          itemStyle.inlineEndMarginIsAuto(FlexDirection::Row, direction)) {
-        startAutoMarginOffset = freeSpaceInlineAxisItem / 2;
-        freeSpaceInlineAxisItem = 0.0f;
-      } else if (itemStyle.inlineStartMarginIsAuto(
-                     FlexDirection::Row, direction)) {
-        startAutoMarginOffset = freeSpaceInlineAxisItem;
-        freeSpaceInlineAxisItem = 0.0f;
-      } else if (itemStyle.inlineEndMarginIsAuto(
-                     FlexDirection::Row, direction)) {
-        startAutoMarginOffset = 0.0f;
-        freeSpaceInlineAxisItem = 0.0f;
-      }
-    }
+    const float startAutoMarginOffset = resolveAutoMargins(
+        item.node, FlexDirection::Row, direction, freeSpaceInlineAxisItem);
 
     float justifySelfOffset = 0.0f;
     if (justifySelf == Justify::End || justifySelf == Justify::FlexEnd) {
@@ -513,21 +531,8 @@ void calculateGridLayoutInternal(
         item.node->getLayout().measuredDimension(Dimension::Height);
     auto freeSpaceBlockAxisItem = containingBlockHeight - actualItemHeight -
         marginBlockStart - marginBlockEnd;
-    float topAutoMarginOffset = 0.0f;
-    if (freeSpaceBlockAxisItem > 0.0f) {
-      if (itemStyle.inlineStartMarginIsAuto(FlexDirection::Column, direction) &&
-          itemStyle.inlineEndMarginIsAuto(FlexDirection::Column, direction)) {
-        topAutoMarginOffset = freeSpaceBlockAxisItem / 2;
-        freeSpaceBlockAxisItem = 0.0f;
-      } else if (itemStyle.inlineStartMarginIsAuto(
-                     FlexDirection::Column, direction)) {
-        topAutoMarginOffset = freeSpaceBlockAxisItem;
-        freeSpaceBlockAxisItem = 0.0f;
-      } else if (itemStyle.inlineEndMarginIsAuto(
-                     FlexDirection::Column, direction)) {
-        freeSpaceBlockAxisItem = 0.0f;
-      }
-    }
+    const float topAutoMarginOffset = resolveAutoMargins(
+        item.node, FlexDirection::Column, direction, freeSpaceBlockAxisItem);
 
     float alignSelfOffset = 0.0f;
     if (alignSelf == Align::End || alignSelf == Align::FlexEnd) {

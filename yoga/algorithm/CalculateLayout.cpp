@@ -1874,6 +1874,26 @@ static void resolveFlexibleLength(
   flexLine.layout.remainingFreeSpace = originalFreeSpace - distributedFreeSpace;
 }
 
+// Sets the used values of the auto margins of an item on `axis` to the space
+// they take when its owner positions it. The layout itself treats an auto
+// margin as zero and never reads these values, which are only reported, as
+// CSS reports used margins (css-flexbox-1 §8.1). The item's own layout does
+// not set them; see `ownerSetsAutoMargins`.
+static void setUsedAutoMargins(
+    yoga::Node* const child,
+    const FlexDirection axis,
+    const Direction direction,
+    const float startMargin,
+    const float endMargin) {
+  const auto& style = child->style();
+  if (style.flexStartMarginIsAuto(axis, direction)) {
+    child->setLayoutMargin(startMargin, flexStartEdge(axis));
+  }
+  if (style.flexEndMarginIsAuto(axis, direction)) {
+    child->setLayoutMargin(endMargin, flexEndEdge(axis));
+  }
+}
+
 static void justifyMainAxis(
     yoga::Node* const node,
     FlexLine& flexLine,
@@ -1979,14 +1999,24 @@ static void justifyMainAxis(
   flexLine.layout.mainDim = leadingPaddingAndBorderMain + leadingMainDim;
   flexLine.layout.crossDim = 0;
 
+  // Each auto margin takes an equal share of the positive free space
+  // (css-flexbox-1 §8.1)
+  const float autoMarginMain = flexLine.numberOfAutoMargins > 0 &&
+          flexLine.layout.remainingFreeSpace > 0.0f
+      ? flexLine.layout.remainingFreeSpace /
+          static_cast<float>(flexLine.numberOfAutoMargins)
+      : 0.0f;
+
   float maxAscentForCurrentLine = 0;
   float maxDescentForCurrentLine = 0;
   for (auto child : flexLine.itemsInFlow) {
     const LayoutResults& childLayout = child->getLayout();
-    if (child->style().flexStartMarginIsAuto(mainAxis, direction) &&
-        flexLine.layout.remainingFreeSpace > 0.0f) {
-      flexLine.layout.mainDim += flexLine.layout.remainingFreeSpace /
-          static_cast<float>(flexLine.numberOfAutoMargins);
+    const bool autoMarginStart =
+        child->style().flexStartMarginIsAuto(mainAxis, direction);
+    const bool autoMarginEnd =
+        child->style().flexEndMarginIsAuto(mainAxis, direction);
+    if (autoMarginStart) {
+      flexLine.layout.mainDim += autoMarginMain;
     }
 
     if (performLayout) {
@@ -1994,16 +2024,20 @@ static void justifyMainAxis(
           childLayout.position(flexStartEdge(mainAxis)) +
               flexLine.layout.mainDim,
           flexStartEdge(mainAxis));
+      setUsedAutoMargins(
+          child,
+          mainAxis,
+          direction,
+          autoMarginStart ? autoMarginMain : 0.0f,
+          autoMarginEnd ? autoMarginMain : 0.0f);
     }
 
     if (child != flexLine.itemsInFlow.back()) {
       flexLine.layout.mainDim += betweenMainDim;
     }
 
-    if (child->style().flexEndMarginIsAuto(mainAxis, direction) &&
-        flexLine.layout.remainingFreeSpace > 0.0f) {
-      flexLine.layout.mainDim += flexLine.layout.remainingFreeSpace /
-          static_cast<float>(flexLine.numberOfAutoMargins);
+    if (autoMarginEnd) {
+      flexLine.layout.mainDim += autoMarginMain;
     }
     bool canSkipFlex =
         !performLayout && sizingModeCrossDim == SizingMode::StretchFit;
@@ -2352,18 +2386,43 @@ static std::optional<float> calculateLayoutImpl(
   const auto endEdge =
       direction == Direction::LTR ? PhysicalEdge::Right : PhysicalEdge::Left;
 
-  const float marginRowLeading = node->style().computeInlineStartMargin(
-      flexRowDirection, direction, ownerWidth);
-  node->setLayoutMargin(marginRowLeading, startEdge);
-  const float marginRowTrailing = node->style().computeInlineEndMargin(
-      flexRowDirection, direction, ownerWidth);
-  node->setLayoutMargin(marginRowTrailing, endEdge);
-  const float marginColumnLeading = node->style().computeInlineStartMargin(
+  // The owner of an item in flow sets the used values of the item's auto
+  // margins when it positions the item, so a layout or measurement of the item
+  // must not reset them. Elsewhere an auto margin is zero.
+  const auto& style = node->style();
+  const bool ownerSetsAutoMargins =
+      depth > 1 && style.positionType() != PositionType::Absolute;
+  const auto setLayoutMargin =
+      [&](float margin, PhysicalEdge edge, bool isAuto) {
+        if (!(isAuto && ownerSetsAutoMargins)) {
+          node->setLayoutMargin(margin, edge);
+        }
+      };
+
+  const float marginRowLeading =
+      style.computeInlineStartMargin(flexRowDirection, direction, ownerWidth);
+  setLayoutMargin(
+      marginRowLeading,
+      startEdge,
+      style.inlineStartMarginIsAuto(flexRowDirection, direction));
+  const float marginRowTrailing =
+      style.computeInlineEndMargin(flexRowDirection, direction, ownerWidth);
+  setLayoutMargin(
+      marginRowTrailing,
+      endEdge,
+      style.inlineEndMarginIsAuto(flexRowDirection, direction));
+  const float marginColumnLeading = style.computeInlineStartMargin(
       flexColumnDirection, direction, ownerWidth);
-  node->setLayoutMargin(marginColumnLeading, PhysicalEdge::Top);
-  const float marginColumnTrailing = node->style().computeInlineEndMargin(
-      flexColumnDirection, direction, ownerWidth);
-  node->setLayoutMargin(marginColumnTrailing, PhysicalEdge::Bottom);
+  setLayoutMargin(
+      marginColumnLeading,
+      PhysicalEdge::Top,
+      style.inlineStartMarginIsAuto(flexColumnDirection, direction));
+  const float marginColumnTrailing =
+      style.computeInlineEndMargin(flexColumnDirection, direction, ownerWidth);
+  setLayoutMargin(
+      marginColumnTrailing,
+      PhysicalEdge::Bottom,
+      style.inlineEndMarginIsAuto(flexColumnDirection, direction));
 
   const float marginAxisRow = marginRowLeading + marginRowTrailing;
   const float marginAxisColumn = marginColumnLeading + marginColumnTrailing;
@@ -2950,15 +3009,25 @@ static std::optional<float> calculateLayoutImpl(
         } else {
           const float remainingCrossDim = containerCrossAxis -
               child->dimensionWithMargin(crossAxis, availableInnerWidth);
+          const bool autoMarginStart =
+              child->style().flexStartMarginIsAuto(crossAxis, direction);
+          const bool autoMarginEnd =
+              child->style().flexEndMarginIsAuto(crossAxis, direction);
 
-          if (child->style().flexStartMarginIsAuto(crossAxis, direction) &&
-              child->style().flexEndMarginIsAuto(crossAxis, direction)) {
-            leadingCrossDim += yoga::maxOrDefined(0.0f, remainingCrossDim / 2);
-          } else if (child->style().flexEndMarginIsAuto(crossAxis, direction)) {
-            // No-Op
-          } else if (child->style().flexStartMarginIsAuto(
-                         crossAxis, direction)) {
-            leadingCrossDim += yoga::maxOrDefined(0.0f, remainingCrossDim);
+          if (autoMarginStart || autoMarginEnd) {
+            // The auto margins take the positive free space, in equal shares
+            // when both are auto (css-flexbox-1 §8.1)
+            const float freeSpace = yoga::maxOrDefined(0.0f, remainingCrossDim);
+            const float startMargin = autoMarginStart
+                ? (autoMarginEnd ? freeSpace / 2 : freeSpace)
+                : 0.0f;
+            leadingCrossDim += startMargin;
+            setUsedAutoMargins(
+                child,
+                crossAxis,
+                direction,
+                startMargin,
+                freeSpace - startMargin);
           } else if (alignItem == Align::FlexStart) {
             // No-Op
           } else if (alignItem == Align::Center) {
@@ -3122,10 +3191,20 @@ static std::optional<float> calculateLayoutImpl(
                   autoStart ? (autoEnd ? freeSpace / 2 : freeSpace) : 0.0f;
               child->setLayoutPosition(
                   lineStart + marginStart + offset, flexStartEdge(crossAxis));
+              setUsedAutoMargins(
+                  child, crossAxis, direction, offset, freeSpace - offset);
               continue;
             }
           }
-          switch (resolveChildAlignment(node, child)) {
+          const Align alignment = resolveChildAlignment(node, child);
+          if (alignment == Align::FlexStart || alignment == Align::FlexEnd ||
+              alignment == Align::Center || alignment == Align::Stretch ||
+              alignment == Align::Baseline) {
+            // These place the item by its alignment alone, so its cross-axis
+            // auto margins take no space
+            setUsedAutoMargins(child, crossAxis, direction, 0.0f, 0.0f);
+          }
+          switch (alignment) {
             case Align::Start:
             case Align::End:
               // Not yet implemented
