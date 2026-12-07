@@ -161,31 +161,43 @@ class YG_EXPORT Style {
   }
 
   Style::Length margin(Edge edge) const {
-    return pool_.getLength(margin_[yoga::to_underlying(edge)]);
+    return pool_.getLength(margin_[edge]);
   }
   void setMargin(Edge edge, Style::Length value) {
-    pool_.store(margin_[yoga::to_underlying(edge)], value);
+    const bool wasPercent = margin_[edge].isPercent();
+    margin_.set(edge, pool_, value);
+    if (margin_[edge].isPercent()) {
+      hasPercentMargin_ = true;
+    } else if (wasPercent) {
+      hasPercentMargin_ = anyIsPercent(margin_.raw());
+    }
   }
 
   Style::Length position(Edge edge) const {
-    return pool_.getLength(position_[yoga::to_underlying(edge)]);
+    return pool_.getLength(position_[edge]);
   }
   void setPosition(Edge edge, Style::Length value) {
-    pool_.store(position_[yoga::to_underlying(edge)], value);
+    position_.set(edge, pool_, value);
   }
 
   Style::Length padding(Edge edge) const {
-    return pool_.getLength(padding_[yoga::to_underlying(edge)]);
+    return pool_.getLength(padding_[edge]);
   }
   void setPadding(Edge edge, Style::Length value) {
-    pool_.store(padding_[yoga::to_underlying(edge)], value);
+    const bool wasPercent = padding_[edge].isPercent();
+    padding_.set(edge, pool_, value);
+    if (padding_[edge].isPercent()) {
+      hasPercentPadding_ = true;
+    } else if (wasPercent) {
+      hasPercentPadding_ = anyIsPercent(padding_.raw());
+    }
   }
 
   Style::Length border(Edge edge) const {
-    return pool_.getLength(border_[yoga::to_underlying(edge)]);
+    return pool_.getLength(border_[edge]);
   }
   void setBorder(Edge edge, Style::Length value) {
-    pool_.store(border_[yoga::to_underlying(edge)], value);
+    border_.set(edge, pool_, value);
   }
 
   Style::Length gap(Gutter gutter) const {
@@ -358,8 +370,16 @@ class YG_EXPORT Style {
         maxDimensions_[yoga::to_underlying(Dimension::Height)].isPercent();
   }
 
+  bool hasMinDimension(Dimension axis) const {
+    return minDimensions_[yoga::to_underlying(axis)].isDefined();
+  }
+
+  bool hasMaxDimension(Dimension axis) const {
+    return maxDimensions_[yoga::to_underlying(axis)].isDefined();
+  }
+
   bool hasPercentMarginOrPadding() const {
-    return anyIsPercent(margin_) || anyIsPercent(padding_);
+    return hasPercentMargin_ || hasPercentPadding_;
   }
 
   FloatOptional aspectRatio() const {
@@ -381,202 +401,173 @@ class YG_EXPORT Style {
   }
 
   bool horizontalInsetsDefined() const {
-    return position_[yoga::to_underlying(Edge::Left)].isDefined() ||
-        position_[yoga::to_underlying(Edge::Right)].isDefined() ||
-        position_[yoga::to_underlying(Edge::All)].isDefined() ||
-        position_[yoga::to_underlying(Edge::Horizontal)].isDefined() ||
-        position_[yoga::to_underlying(Edge::Start)].isDefined() ||
-        position_[yoga::to_underlying(Edge::End)].isDefined();
+    return position_.hasHorizontal();
   }
 
   bool verticalInsetsDefined() const {
-    return position_[yoga::to_underlying(Edge::Top)].isDefined() ||
-        position_[yoga::to_underlying(Edge::Bottom)].isDefined() ||
-        position_[yoga::to_underlying(Edge::All)].isDefined() ||
-        position_[yoga::to_underlying(Edge::Vertical)].isDefined();
+    return position_.hasVertical();
   }
 
   bool isFlexStartPositionDefined(FlexDirection axis, Direction direction)
       const {
-    return computePosition(flexStartEdge(axis), direction).isDefined();
+    return position_.resolved(flexStartEdge(axis), direction).isDefined();
   }
 
   bool isFlexStartPositionAuto(FlexDirection axis, Direction direction) const {
-    return computePosition(flexStartEdge(axis), direction).isAuto();
+    return position_.resolved(flexStartEdge(axis), direction).isAuto();
   }
 
   bool isInlineStartPositionDefined(FlexDirection axis, Direction direction)
       const {
-    return computePosition(inlineStartEdge(axis, direction), direction)
+    return position_.resolved(inlineStartEdge(axis, direction), direction)
         .isDefined();
   }
 
   bool isInlineStartPositionAuto(FlexDirection axis, Direction direction)
       const {
-    return computePosition(inlineStartEdge(axis, direction), direction)
+    return position_.resolved(inlineStartEdge(axis, direction), direction)
         .isAuto();
   }
 
   bool isFlexEndPositionDefined(FlexDirection axis, Direction direction) const {
-    return computePosition(flexEndEdge(axis), direction).isDefined();
+    return position_.resolved(flexEndEdge(axis), direction).isDefined();
   }
 
   bool isFlexEndPositionAuto(FlexDirection axis, Direction direction) const {
-    return computePosition(flexEndEdge(axis), direction).isAuto();
+    return position_.resolved(flexEndEdge(axis), direction).isAuto();
   }
 
   bool isInlineEndPositionDefined(FlexDirection axis, Direction direction)
       const {
-    return computePosition(inlineEndEdge(axis, direction), direction)
+    return position_.resolved(inlineEndEdge(axis, direction), direction)
         .isDefined();
   }
 
   bool isInlineEndPositionAuto(FlexDirection axis, Direction direction) const {
-    return computePosition(inlineEndEdge(axis, direction), direction).isAuto();
+    return position_.resolved(inlineEndEdge(axis, direction), direction)
+        .isAuto();
   }
 
   float computeFlexStartPosition(
       FlexDirection axis,
       Direction direction,
       float axisSize) const {
-    return resolve(computePosition(flexStartEdge(axis), direction), axisSize)
-        .unwrapOrDefault(0.0f);
+    return resolveOrZero(
+        position_.resolved(flexStartEdge(axis), direction), axisSize);
   }
 
   float computeInlineStartPosition(
       FlexDirection axis,
       Direction direction,
       float axisSize) const {
-    return resolve(
-               computePosition(inlineStartEdge(axis, direction), direction),
-               axisSize)
-        .unwrapOrDefault(0.0f);
+    return resolveOrZero(
+        position_.resolved(inlineStartEdge(axis, direction), direction),
+        axisSize);
   }
 
   float computeFlexEndPosition(
       FlexDirection axis,
       Direction direction,
       float axisSize) const {
-    return resolve(computePosition(flexEndEdge(axis), direction), axisSize)
-        .unwrapOrDefault(0.0f);
+    return resolveOrZero(
+        position_.resolved(flexEndEdge(axis), direction), axisSize);
   }
 
   float computeInlineEndPosition(
       FlexDirection axis,
       Direction direction,
       float axisSize) const {
-    return resolve(
-               computePosition(inlineEndEdge(axis, direction), direction),
-               axisSize)
-        .unwrapOrDefault(0.0f);
+    return resolveOrZero(
+        position_.resolved(inlineEndEdge(axis, direction), direction),
+        axisSize);
   }
 
   float computeFlexStartMargin(
       FlexDirection axis,
       Direction direction,
       float widthSize) const {
-    return resolve(computeMargin(flexStartEdge(axis), direction), widthSize)
-        .unwrapOrDefault(0.0f);
+    return resolveOrZero(
+        margin_.resolved(flexStartEdge(axis), direction), widthSize);
   }
 
   float computeInlineStartMargin(
       FlexDirection axis,
       Direction direction,
       float widthSize) const {
-    return resolve(
-               computeMargin(inlineStartEdge(axis, direction), direction),
-               widthSize)
-        .unwrapOrDefault(0.0f);
+    return resolveOrZero(
+        margin_.resolved(inlineStartEdge(axis, direction), direction),
+        widthSize);
   }
 
   float computeFlexEndMargin(
       FlexDirection axis,
       Direction direction,
       float widthSize) const {
-    return resolve(computeMargin(flexEndEdge(axis), direction), widthSize)
-        .unwrapOrDefault(0.0f);
+    return resolveOrZero(
+        margin_.resolved(flexEndEdge(axis), direction), widthSize);
   }
 
   float computeInlineEndMargin(
       FlexDirection axis,
       Direction direction,
       float widthSize) const {
-    return resolve(
-               computeMargin(inlineEndEdge(axis, direction), direction),
-               widthSize)
-        .unwrapOrDefault(0.0f);
+    return resolveOrZero(
+        margin_.resolved(inlineEndEdge(axis, direction), direction), widthSize);
   }
 
   float computeFlexStartBorder(FlexDirection axis, Direction direction) const {
-    return maxOrDefined(
-        resolve(computeBorder(flexStartEdge(axis), direction), 0.0f).unwrap(),
-        0.0f);
+    return resolveNonNegative(
+        border_.resolved(flexStartEdge(axis), direction), 0.0f);
   }
 
   float computeInlineStartBorder(FlexDirection axis, Direction direction)
       const {
-    return maxOrDefined(
-        resolve(
-            computeBorder(inlineStartEdge(axis, direction), direction), 0.0f)
-            .unwrap(),
-        0.0f);
+    return resolveNonNegative(
+        border_.resolved(inlineStartEdge(axis, direction), direction), 0.0f);
   }
 
   float computeFlexEndBorder(FlexDirection axis, Direction direction) const {
-    return maxOrDefined(
-        resolve(computeBorder(flexEndEdge(axis), direction), 0.0f).unwrap(),
-        0.0f);
+    return resolveNonNegative(
+        border_.resolved(flexEndEdge(axis), direction), 0.0f);
   }
 
   float computeInlineEndBorder(FlexDirection axis, Direction direction) const {
-    return maxOrDefined(
-        resolve(computeBorder(inlineEndEdge(axis, direction), direction), 0.0f)
-            .unwrap(),
-        0.0f);
+    return resolveNonNegative(
+        border_.resolved(inlineEndEdge(axis, direction), direction), 0.0f);
   }
 
   float computeFlexStartPadding(
       FlexDirection axis,
       Direction direction,
       float widthSize) const {
-    return maxOrDefined(
-        resolve(computePadding(flexStartEdge(axis), direction), widthSize)
-            .unwrap(),
-        0.0f);
+    return resolveNonNegative(
+        padding_.resolved(flexStartEdge(axis), direction), widthSize);
   }
 
   float computeInlineStartPadding(
       FlexDirection axis,
       Direction direction,
       float widthSize) const {
-    return maxOrDefined(
-        resolve(
-            computePadding(inlineStartEdge(axis, direction), direction),
-            widthSize)
-            .unwrap(),
-        0.0f);
+    return resolveNonNegative(
+        padding_.resolved(inlineStartEdge(axis, direction), direction),
+        widthSize);
   }
 
   float computeFlexEndPadding(
       FlexDirection axis,
       Direction direction,
       float widthSize) const {
-    return maxOrDefined(
-        resolve(computePadding(flexEndEdge(axis), direction), widthSize)
-            .unwrap(),
-        0.0f);
+    return resolveNonNegative(
+        padding_.resolved(flexEndEdge(axis), direction), widthSize);
   }
 
   float computeInlineEndPadding(
       FlexDirection axis,
       Direction direction,
       float widthSize) const {
-    return maxOrDefined(
-        resolve(
-            computePadding(inlineEndEdge(axis, direction), direction),
-            widthSize)
-            .unwrap(),
-        0.0f);
+    return resolveNonNegative(
+        padding_.resolved(inlineEndEdge(axis, direction), direction),
+        widthSize);
   }
 
   float computeInlineStartPaddingAndBorder(
@@ -626,42 +617,47 @@ class YG_EXPORT Style {
   }
 
   float computeBorderForAxis(FlexDirection axis) const {
-    return computeInlineStartBorder(axis, Direction::LTR) +
-        computeInlineEndBorder(axis, Direction::LTR);
+    const auto start = isRow(axis) ? PhysicalEdge::Left : PhysicalEdge::Top;
+    const auto end = isRow(axis) ? PhysicalEdge::Right : PhysicalEdge::Bottom;
+    return resolveNonNegative(border_.resolvedLTR(start), 0.0f) +
+        resolveNonNegative(border_.resolvedLTR(end), 0.0f);
   }
 
   float computeMarginForAxis(FlexDirection axis, float widthSize) const {
     // The total margin for a given axis does not depend on the direction
     // so hardcoding LTR here to avoid piping direction to this function
-    return computeInlineStartMargin(axis, Direction::LTR, widthSize) +
-        computeInlineEndMargin(axis, Direction::LTR, widthSize);
+    const auto start = isRow(axis) ? PhysicalEdge::Left : PhysicalEdge::Top;
+    const auto end = isRow(axis) ? PhysicalEdge::Right : PhysicalEdge::Bottom;
+    return resolveOrZero(margin_.resolvedLTR(start), widthSize) +
+        resolveOrZero(margin_.resolvedLTR(end), widthSize);
   }
 
   float computeGapForAxis(FlexDirection axis, float ownerSize) const {
     auto gap = isRow(axis) ? computeColumnGap() : computeRowGap();
-    return maxOrDefined(resolve(gap, ownerSize).unwrap(), 0.0f);
+    return resolveNonNegative(gap, ownerSize);
   }
 
   float computeGapForDimension(Dimension dimension, float ownerSize) const {
     auto gap =
         dimension == Dimension::Width ? computeColumnGap() : computeRowGap();
-    return maxOrDefined(resolve(gap, ownerSize).unwrap(), 0.0f);
+    return resolveNonNegative(gap, ownerSize);
   }
 
   bool flexStartMarginIsAuto(FlexDirection axis, Direction direction) const {
-    return computeMargin(flexStartEdge(axis), direction).isAuto();
+    return margin_.resolved(flexStartEdge(axis), direction).isAuto();
   }
 
   bool flexEndMarginIsAuto(FlexDirection axis, Direction direction) const {
-    return computeMargin(flexEndEdge(axis), direction).isAuto();
+    return margin_.resolved(flexEndEdge(axis), direction).isAuto();
   }
 
   bool inlineStartMarginIsAuto(FlexDirection axis, Direction direction) const {
-    return computeMargin(inlineStartEdge(axis, direction), direction).isAuto();
+    return margin_.resolved(inlineStartEdge(axis, direction), direction)
+        .isAuto();
   }
 
   bool inlineEndMarginIsAuto(FlexDirection axis, Direction direction) const {
-    return computeMargin(inlineEndEdge(axis, direction), direction).isAuto();
+    return margin_.resolved(inlineEndEdge(axis, direction), direction).isAuto();
   }
 
   bool operator==(const Style& other) const {
@@ -679,10 +675,12 @@ class YG_EXPORT Style {
         numbersEqual(flexGrow_, pool_, other.flexGrow_, other.pool_) &&
         numbersEqual(flexShrink_, pool_, other.flexShrink_, other.pool_) &&
         lengthsEqual(flexBasis_, pool_, other.flexBasis_, other.pool_) &&
-        lengthsEqual(margin_, pool_, other.margin_, other.pool_) &&
-        lengthsEqual(position_, pool_, other.position_, other.pool_) &&
-        lengthsEqual(padding_, pool_, other.padding_, other.pool_) &&
-        lengthsEqual(border_, pool_, other.border_, other.pool_) &&
+        lengthsEqual(margin_.raw(), pool_, other.margin_.raw(), other.pool_) &&
+        lengthsEqual(
+               position_.raw(), pool_, other.position_.raw(), other.pool_) &&
+        lengthsEqual(
+               padding_.raw(), pool_, other.padding_.raw(), other.pool_) &&
+        lengthsEqual(border_.raw(), pool_, other.border_.raw(), other.pool_) &&
         lengthsEqual(gap_, pool_, other.gap_, other.pool_) &&
         sizeLengthsEqual(dimensions_, pool_, other.dimensions_, other.pool_) &&
         sizeLengthsEqual(
@@ -695,8 +693,141 @@ class YG_EXPORT Style {
 
  private:
   using Dimensions = std::array<StyleValueHandle, ordinalCount<Dimension>()>;
-  using Edges = std::array<StyleValueHandle, ordinalCount<Edge>()>;
+  using RawEdges = std::array<StyleValueHandle, ordinalCount<Edge>()>;
   using Gutters = std::array<StyleValueHandle, ordinalCount<Gutter>()>;
+
+  // Encapsulates the 9 logical/shorthand edge slots and packs the 4 resolved
+  // physical LTR edge selectors (2 bits each) into 1 byte so layout reads are
+  // branchless O(1) for both empty and styled nodes while keeping
+  // sizeof(Style) == 160 bytes.
+  class StyleEdges {
+   public:
+    StyleValueHandle operator[](Edge edge) const {
+      return raw_[yoga::to_underlying(edge)];
+    }
+
+    const RawEdges& raw() const {
+      return raw_;
+    }
+
+    void set(Edge edge, StyleValuePool& pool, StyleLength value) {
+      pool.store(raw_[yoga::to_underlying(edge)], value);
+      updateResolved();
+    }
+
+    StyleValueHandle resolvedLTR(PhysicalEdge edge) const {
+      const auto e = yoga::to_underlying(edge);
+      const uint8_t sel = (ltrSelectors_ >> (e * 2)) & 0x3u;
+      return raw_[kLtrEdgeMap[e][sel]];
+    }
+
+    StyleValueHandle resolved(PhysicalEdge edge, Direction direction) const {
+      if (direction == Direction::RTL && hasLogical()) [[unlikely]] {
+        return resolvedRTL(edge);
+      }
+      return resolvedLTR(edge);
+    }
+
+    bool hasHorizontal() const {
+      return resolvedLTR(PhysicalEdge::Left).isDefined() ||
+          resolvedLTR(PhysicalEdge::Right).isDefined();
+    }
+
+    bool hasVertical() const {
+      return resolvedLTR(PhysicalEdge::Top).isDefined() ||
+          resolvedLTR(PhysicalEdge::Bottom).isDefined();
+    }
+
+   private:
+    static constexpr uint8_t kLtrEdgeMap[4][4] = {
+        {yoga::to_underlying(Edge::All),
+         yoga::to_underlying(Edge::Horizontal),
+         yoga::to_underlying(Edge::Left),
+         yoga::to_underlying(Edge::Start)},
+        {yoga::to_underlying(Edge::All),
+         yoga::to_underlying(Edge::Vertical),
+         yoga::to_underlying(Edge::Top),
+         yoga::to_underlying(Edge::Top)},
+        {yoga::to_underlying(Edge::All),
+         yoga::to_underlying(Edge::Horizontal),
+         yoga::to_underlying(Edge::Right),
+         yoga::to_underlying(Edge::End)},
+        {yoga::to_underlying(Edge::All),
+         yoga::to_underlying(Edge::Vertical),
+         yoga::to_underlying(Edge::Bottom),
+         yoga::to_underlying(Edge::Bottom)},
+    };
+
+    // Start is the highest-priority Left(LTR) selector (3), and End is the
+    // highest-priority Right(LTR) selector (3).
+    bool hasLogical() const {
+      return ((ltrSelectors_ & 0x03u) == 3u) ||
+          (((ltrSelectors_ >> 4) & 0x03u) == 3u);
+    }
+
+    uint8_t selectHorizontal(Edge logical, Edge physical) const {
+      if (raw_[yoga::to_underlying(logical)].isDefined()) {
+        return 3u;
+      }
+      if (raw_[yoga::to_underlying(physical)].isDefined()) {
+        return 2u;
+      }
+      if (raw_[yoga::to_underlying(Edge::Horizontal)].isDefined()) {
+        return 1u;
+      }
+      return 0u;
+    }
+
+    uint8_t selectVertical(Edge physical) const {
+      if (raw_[yoga::to_underlying(physical)].isDefined()) {
+        return 2u;
+      }
+      if (raw_[yoga::to_underlying(Edge::Vertical)].isDefined()) {
+        return 1u;
+      }
+      return 0u;
+    }
+
+#if defined(__GNUC__) || defined(__clang__)
+    __attribute__((noinline))
+#elif defined(_MSC_VER)
+    __declspec(noinline)
+#endif
+    StyleValueHandle resolvedRTL(PhysicalEdge edge) const {
+      if (edge == PhysicalEdge::Left) {
+        return cascade(Edge::End, Edge::Left, Edge::Horizontal);
+      }
+      if (edge == PhysicalEdge::Right) {
+        return cascade(Edge::Start, Edge::Right, Edge::Horizontal);
+      }
+      return resolvedLTR(edge);
+    }
+
+    StyleValueHandle cascade(Edge logical, Edge physical, Edge axis) const {
+      if (raw_[yoga::to_underlying(logical)].isDefined()) {
+        return raw_[yoga::to_underlying(logical)];
+      }
+      if (raw_[yoga::to_underlying(physical)].isDefined()) {
+        return raw_[yoga::to_underlying(physical)];
+      }
+      if (raw_[yoga::to_underlying(axis)].isDefined()) {
+        return raw_[yoga::to_underlying(axis)];
+      }
+      return raw_[yoga::to_underlying(Edge::All)];
+    }
+
+    void updateResolved() {
+      const uint8_t left = selectHorizontal(Edge::Start, Edge::Left);
+      const uint8_t top = selectVertical(Edge::Top);
+      const uint8_t right = selectHorizontal(Edge::End, Edge::Right);
+      const uint8_t bottom = selectVertical(Edge::Bottom);
+      ltrSelectors_ = static_cast<uint8_t>(
+          left | (top << 2) | (right << 4) | (bottom << 6));
+    }
+
+    RawEdges raw_{};
+    uint8_t ltrSelectors_{0};
+  };
 
   template <size_t N>
   static inline bool anyIsPercent(
@@ -782,136 +913,10 @@ class YG_EXPORT Style {
     }
   }
 
-  StyleValueHandle computeLeftEdge(
-      const Edges& edges,
-      Direction layoutDirection) const {
-    if (layoutDirection == Direction::LTR &&
-        edges[yoga::to_underlying(Edge::Start)].isDefined()) {
-      return edges[yoga::to_underlying(Edge::Start)];
-    } else if (
-        layoutDirection == Direction::RTL &&
-        edges[yoga::to_underlying(Edge::End)].isDefined()) {
-      return edges[yoga::to_underlying(Edge::End)];
-    } else if (edges[yoga::to_underlying(Edge::Left)].isDefined()) {
-      return edges[yoga::to_underlying(Edge::Left)];
-    } else if (edges[yoga::to_underlying(Edge::Horizontal)].isDefined()) {
-      return edges[yoga::to_underlying(Edge::Horizontal)];
-    } else {
-      return edges[yoga::to_underlying(Edge::All)];
-    }
-  }
-
-  StyleValueHandle computeTopEdge(const Edges& edges) const {
-    if (edges[yoga::to_underlying(Edge::Top)].isDefined()) {
-      return edges[yoga::to_underlying(Edge::Top)];
-    } else if (edges[yoga::to_underlying(Edge::Vertical)].isDefined()) {
-      return edges[yoga::to_underlying(Edge::Vertical)];
-    } else {
-      return edges[yoga::to_underlying(Edge::All)];
-    }
-  }
-
-  StyleValueHandle computeRightEdge(
-      const Edges& edges,
-      Direction layoutDirection) const {
-    if (layoutDirection == Direction::LTR &&
-        edges[yoga::to_underlying(Edge::End)].isDefined()) {
-      return edges[yoga::to_underlying(Edge::End)];
-    } else if (
-        layoutDirection == Direction::RTL &&
-        edges[yoga::to_underlying(Edge::Start)].isDefined()) {
-      return edges[yoga::to_underlying(Edge::Start)];
-    } else if (edges[yoga::to_underlying(Edge::Right)].isDefined()) {
-      return edges[yoga::to_underlying(Edge::Right)];
-    } else if (edges[yoga::to_underlying(Edge::Horizontal)].isDefined()) {
-      return edges[yoga::to_underlying(Edge::Horizontal)];
-    } else {
-      return edges[yoga::to_underlying(Edge::All)];
-    }
-  }
-
-  StyleValueHandle computeBottomEdge(const Edges& edges) const {
-    if (edges[yoga::to_underlying(Edge::Bottom)].isDefined()) {
-      return edges[yoga::to_underlying(Edge::Bottom)];
-    } else if (edges[yoga::to_underlying(Edge::Vertical)].isDefined()) {
-      return edges[yoga::to_underlying(Edge::Vertical)];
-    } else {
-      return edges[yoga::to_underlying(Edge::All)];
-    }
-  }
-
-  StyleValueHandle computePosition(PhysicalEdge edge, Direction direction)
-      const {
-    switch (edge) {
-      case PhysicalEdge::Left:
-        return computeLeftEdge(position_, direction);
-      case PhysicalEdge::Top:
-        return computeTopEdge(position_);
-      case PhysicalEdge::Right:
-        return computeRightEdge(position_, direction);
-      case PhysicalEdge::Bottom:
-        return computeBottomEdge(position_);
-      default:
-        fatalWithMessage("Invalid physical edge");
-    }
-  }
-
-  StyleValueHandle computeMargin(PhysicalEdge edge, Direction direction) const {
-    switch (edge) {
-      case PhysicalEdge::Left:
-        return computeLeftEdge(margin_, direction);
-      case PhysicalEdge::Top:
-        return computeTopEdge(margin_);
-      case PhysicalEdge::Right:
-        return computeRightEdge(margin_, direction);
-      case PhysicalEdge::Bottom:
-        return computeBottomEdge(margin_);
-      default:
-        fatalWithMessage("Invalid physical edge");
-    }
-  }
-
-  StyleValueHandle computePadding(PhysicalEdge edge, Direction direction)
-      const {
-    switch (edge) {
-      case PhysicalEdge::Left:
-        return computeLeftEdge(padding_, direction);
-      case PhysicalEdge::Top:
-        return computeTopEdge(padding_);
-      case PhysicalEdge::Right:
-        return computeRightEdge(padding_, direction);
-      case PhysicalEdge::Bottom:
-        return computeBottomEdge(padding_);
-      default:
-        fatalWithMessage("Invalid physical edge");
-    }
-  }
-
-  StyleValueHandle computeBorder(PhysicalEdge edge, Direction direction) const {
-    switch (edge) {
-      case PhysicalEdge::Left:
-        return computeLeftEdge(border_, direction);
-      case PhysicalEdge::Top:
-        return computeTopEdge(border_);
-      case PhysicalEdge::Right:
-        return computeRightEdge(border_, direction);
-      case PhysicalEdge::Bottom:
-        return computeBottomEdge(border_);
-      default:
-        fatalWithMessage("Invalid physical edge");
-    }
-  }
-
-  /**
-   * Internal resolution of a StyleValueHandle.
-   *
-   * Part of the handle-based optimization, this function allows the layout
-   * engine to resolve stored values (Points, Percents) directly from the pool
-   * via handles. This avoids the overhead of materializing an intermediate
-   * StyleLength/StyleSizeLength object on the stack during hot-path overhead
-   * calculations.
-   */
   FloatOptional resolve(StyleValueHandle handle, float referenceLength) const {
+    if (handle.isUndefined()) {
+      return FloatOptional{};
+    }
     if (handle.isPoint()) {
       return FloatOptional{pool_.getStoredValue(handle)};
     }
@@ -920,6 +925,59 @@ class YG_EXPORT Style {
           pool_.getStoredValue(handle) * referenceLength * 0.01f};
     }
     return FloatOptional{};
+  }
+
+  float resolveOrZero(StyleValueHandle handle, float referenceLength) const {
+    if (handle.isUndefined()) {
+      return 0.0f;
+    }
+    return resolveDefinedOrZero(handle, referenceLength);
+  }
+
+  float resolveNonNegative(StyleValueHandle handle, float referenceLength)
+      const {
+    if (handle.isUndefined()) {
+      return 0.0f;
+    }
+    return resolveDefinedNonNegative(handle, referenceLength);
+  }
+
+#if defined(__GNUC__) || defined(__clang__)
+  __attribute__((noinline))
+#elif defined(_MSC_VER)
+  __declspec(noinline)
+#endif
+  float resolveDefinedOrZero(StyleValueHandle handle, float referenceLength)
+      const {
+    if (handle.isPoint()) {
+      return pool_.getStoredValue(handle);
+    }
+    if (handle.isPercent()) {
+      const float value =
+          pool_.getStoredValue(handle) * referenceLength * 0.01f;
+      return yoga::isDefined(value) ? value : 0.0f;
+    }
+    return 0.0f;
+  }
+
+#if defined(__GNUC__) || defined(__clang__)
+  __attribute__((noinline))
+#elif defined(_MSC_VER)
+  __declspec(noinline)
+#endif
+  float resolveDefinedNonNegative(
+      StyleValueHandle handle,
+      float referenceLength) const {
+    if (handle.isPoint()) {
+      const float value = pool_.getStoredValue(handle);
+      return value > 0.0f ? value : 0.0f;
+    }
+    if (handle.isPercent()) {
+      const float value =
+          pool_.getStoredValue(handle) * referenceLength * 0.01f;
+      return value > 0.0f ? value : 0.0f;
+    }
+    return 0.0f;
   }
 
   Direction direction_ : bitCount<Direction>() = Direction::Inherit;
@@ -937,15 +995,17 @@ class YG_EXPORT Style {
   Overflow overflow_ : bitCount<Overflow>() = Overflow::Visible;
   Display display_ : bitCount<Display>() = Display::Flex;
   BoxSizing boxSizing_ : bitCount<BoxSizing>() = BoxSizing::BorderBox;
+  bool hasPercentMargin_ : 1 = false;
+  bool hasPercentPadding_ : 1 = false;
 
   StyleValueHandle flex_{};
   StyleValueHandle flexGrow_{};
   StyleValueHandle flexShrink_{};
   StyleValueHandle flexBasis_{StyleValueHandle::ofAuto()};
-  Edges margin_{};
-  Edges position_{};
-  Edges padding_{};
-  Edges border_{};
+  StyleEdges margin_{};
+  StyleEdges position_{};
+  StyleEdges padding_{};
+  StyleEdges border_{};
   Gutters gap_{};
   Dimensions dimensions_{
       StyleValueHandle::ofAuto(),

@@ -211,10 +211,14 @@ void constrainMaxSizeForMode(
     float ownerWidth,
     /*in_out*/ SizingMode* mode,
     /*in_out*/ float* size) {
+  const auto& style = node->style();
+  if (!style.hasMaxDimension(dimension(axis))) {
+    return;
+  }
   const FloatOptional maxSize =
-      node->style().resolvedMaxDimension(
+      style.resolvedMaxDimension(
           direction, dimension(axis), ownerAxisSize, ownerWidth) +
-      FloatOptional(node->style().computeMarginForAxis(axis, ownerWidth));
+      FloatOptional(style.computeMarginForAxis(axis, ownerWidth));
   switch (*mode) {
     case SizingMode::StretchFit:
     case SizingMode::FitContent:
@@ -740,18 +744,21 @@ float calculateAvailableInnerDimension(
   // Max dimension overrides predefined dimension value; Min dimension in turn
   // overrides both of the above
   if (yoga::isDefined(availableInnerDim)) {
+    const auto& style = node->style();
+    if (!style.hasMinDimension(dimension) && !style.hasMaxDimension(dimension)) {
+      return yoga::maxOrDefined(
+          yoga::minOrDefined(availableInnerDim, FLT_MAX), 0.0f);
+    }
     // We want to make sure our available height does not violate min and max
     // constraints
     const FloatOptional minDimensionOptional =
-        node->style().resolvedMinDimension(
-            direction, dimension, ownerDim, ownerWidth);
+        style.resolvedMinDimension(direction, dimension, ownerDim, ownerWidth);
     const float minInnerDim = minDimensionOptional.isUndefined()
         ? 0.0f
         : minDimensionOptional.unwrap() - paddingAndBorder;
 
     const FloatOptional maxDimensionOptional =
-        node->style().resolvedMaxDimension(
-            direction, dimension, ownerDim, ownerWidth);
+        style.resolvedMaxDimension(direction, dimension, ownerDim, ownerWidth);
 
     const float maxInnerDim = maxDimensionOptional.isUndefined()
         ? FLT_MAX
@@ -1636,13 +1643,14 @@ static void justifyMainAxis(
     const bool performLayout,
     const bool isNodeBaselineLayout) {
   const auto& style = node->style();
+  const auto& layout = node->getLayout();
 
   const float leadingPaddingAndBorderMain =
-      node->style().computeFlexStartPaddingAndBorder(
-          mainAxis, direction, ownerWidth);
+      layout.padding(flexStartEdge(mainAxis)) +
+      layout.border(flexStartEdge(mainAxis));
   const float trailingPaddingAndBorderMain =
-      node->style().computeFlexEndPaddingAndBorder(
-          mainAxis, direction, ownerWidth);
+      layout.padding(flexEndEdge(mainAxis)) +
+      layout.border(flexEndEdge(mainAxis));
 
   const float gap =
       node->style().computeGapForAxis(mainAxis, availableInnerMainDim);
@@ -2039,23 +2047,29 @@ static void calculateLayoutImpl(
   const float mainAxisOwnerSize = isMainAxisRow ? ownerWidth : ownerHeight;
   const float crossAxisOwnerSize = isMainAxisRow ? ownerHeight : ownerWidth;
 
+  const auto& nodeLayout = node->getLayout();
+  const float paddingAndBorderAxisRow =
+      nodeLayout.padding(PhysicalEdge::Left) +
+      nodeLayout.padding(PhysicalEdge::Right) +
+      nodeLayout.border(PhysicalEdge::Left) +
+      nodeLayout.border(PhysicalEdge::Right);
+  const float paddingAndBorderAxisColumn =
+      nodeLayout.padding(PhysicalEdge::Top) +
+      nodeLayout.padding(PhysicalEdge::Bottom) +
+      nodeLayout.border(PhysicalEdge::Top) +
+      nodeLayout.border(PhysicalEdge::Bottom);
   const float paddingAndBorderAxisMain =
-      paddingAndBorderForAxis(node, mainAxis, direction, ownerWidth);
+      isMainAxisRow ? paddingAndBorderAxisRow : paddingAndBorderAxisColumn;
   const float paddingAndBorderAxisCross =
-      paddingAndBorderForAxis(node, crossAxis, direction, ownerWidth);
+      isMainAxisRow ? paddingAndBorderAxisColumn : paddingAndBorderAxisRow;
   const float leadingPaddingAndBorderCross =
-      node->style().computeFlexStartPaddingAndBorder(
-          crossAxis, direction, ownerWidth);
+      nodeLayout.padding(flexStartEdge(crossAxis)) +
+      nodeLayout.border(flexStartEdge(crossAxis));
 
   SizingMode sizingModeMainDim =
       isMainAxisRow ? widthSizingMode : heightSizingMode;
   SizingMode sizingModeCrossDim =
       isMainAxisRow ? heightSizingMode : widthSizingMode;
-
-  const float paddingAndBorderAxisRow =
-      isMainAxisRow ? paddingAndBorderAxisMain : paddingAndBorderAxisCross;
-  const float paddingAndBorderAxisColumn =
-      isMainAxisRow ? paddingAndBorderAxisCross : paddingAndBorderAxisMain;
 
   // STEP 2: DETERMINE AVAILABLE SIZE IN MAIN AND CROSS DIRECTIONS
 
