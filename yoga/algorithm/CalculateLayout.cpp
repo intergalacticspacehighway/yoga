@@ -2863,6 +2863,109 @@ static bool isCachedForOwnerSize(
        cachedMeasurement.hasDefiniteHeight == hasDefiniteHeight);
 }
 
+// Whether the styles in the subtree of `node` are known not to resolve against
+// the available height. Each property that can do so accepts only the values
+// listed here, so any other value of it makes the node be measured again. A new
+// property that reads the available height must be added here.
+static bool isIndependentOfAvailableHeight(const yoga::Node* const node) {
+  const auto isUnsetOrPoints = [](const auto& length) {
+    return length.isUndefined() || length.isPoints();
+  };
+  const auto isAutoOrPoints = [&](const Style::SizeLength& length) {
+    return length.isAuto() || isUnsetOrPoints(length);
+  };
+
+  const auto& style = node->style();
+  const bool isMainAxisRow = isRow(style.flexDirection());
+  const bool hasIndependentStyle = style.display() == Display::Flex &&
+      isAutoOrPoints(style.dimension(Dimension::Height)) &&
+      isUnsetOrPoints(style.minDimension(Dimension::Height)) &&
+      isUnsetOrPoints(style.maxDimension(Dimension::Height)) &&
+      isAutoOrPoints(style.flexBasis()) &&
+      isUnsetOrPoints(style.gap(Gutter::Row)) &&
+      isUnsetOrPoints(style.gap(Gutter::All)) &&
+      (isMainAxisRow || style.flexWrap() == Wrap::NoWrap);
+  if (!hasIndependentStyle) {
+    return false;
+  }
+
+  // Descendants resolve against a definite height, not the available one
+  const auto width = style.dimension(Dimension::Width);
+  if (style.dimension(Dimension::Height).isPoints() ||
+      (style.aspectRatio().isDefined() &&
+       (width.isPoints() || width.isPercent()))) {
+    return true;
+  }
+
+  for (const auto child : node->getLayoutChildren()) {
+    const bool affectsHeight = child->style().display() != Display::None &&
+        child->style().positionType() != PositionType::Absolute;
+    // A child of a column can grow into the available height
+    if (affectsHeight &&
+        !((isMainAxisRow || child->resolveFlexGrow() == 0.0f) &&
+          isIndependentOfAvailableHeight(child))) {
+      return false;
+    }
+  }
+  return true;
+}
+
+// The content of a vertical scroll container measures its children within its
+// own height, which changes when any child is added, removed or resized. An
+// unchanged child gives the same result for a larger height if it gave the same
+// result for the earlier height and for no height limit.
+static CachedMeasurement* findScrollContentChildMeasurement(
+    yoga::Node* const node,
+    const float availableWidth,
+    const float availableHeight,
+    const SizingMode widthSizingMode,
+    const SizingMode heightSizingMode,
+    const float ownerWidth,
+    const float ownerHeight,
+    const bool hasDefiniteHeight) {
+  const auto content = node->getOwner();
+  const auto scrollContainer =
+      content != nullptr ? content->getOwner() : nullptr;
+  if (heightSizingMode != SizingMode::FitContent ||
+      scrollContainer == nullptr ||
+      scrollContainer->style().overflow() != Overflow::Scroll ||
+      !isColumn(scrollContainer->style().flexDirection()) ||
+      !isColumn(content->style().flexDirection())) {
+    return nullptr;
+  }
+
+  // Keeps rounded heights on the safe side
+  constexpr float kMinFreeSpace = 0.5f;
+  const float margin =
+      node->style().computeMarginForAxis(FlexDirection::Column, ownerWidth);
+  auto& layout = node->getLayout();
+  CachedMeasurement* fitContent = nullptr;
+  float maxContentHeight = YGUndefined;
+  for (uint32_t i = 0; i < layout.nextCachedMeasurementsIndex; i++) {
+    auto& measurement = layout.cachedMeasurements[i];
+    if (measurement.widthSizingMode != widthSizingMode ||
+        !yoga::inexactEquals(measurement.availableWidth, availableWidth) ||
+        !isCachedForOwnerSize(
+            node, measurement, ownerWidth, ownerHeight, hasDefiniteHeight)) {
+      continue;
+    }
+    if (measurement.heightSizingMode == SizingMode::MaxContent) {
+      maxContentHeight = measurement.computedHeight;
+    } else if (
+        measurement.heightSizingMode == SizingMode::FitContent &&
+        measurement.availableHeight <= availableHeight &&
+        measurement.computedHeight + margin <
+            measurement.availableHeight - kMinFreeSpace) {
+      fitContent = &measurement;
+    }
+  }
+  return fitContent != nullptr && yoga::isDefined(maxContentHeight) &&
+          yoga::inexactEquals(fitContent->computedHeight, maxContentHeight) &&
+          isIndependentOfAvailableHeight(node)
+      ? fitContent
+      : nullptr;
+}
+
 bool calculateLayoutInternal(
     yoga::Node* const node,
     const float availableWidth,
@@ -3004,6 +3107,17 @@ bool calculateLayoutInternal(
         cachedResults = &measurement;
         break;
       }
+    }
+    if (cachedResults == nullptr) {
+      cachedResults = findScrollContentChildMeasurement(
+          node,
+          availableWidth,
+          availableHeight,
+          widthSizingMode,
+          heightSizingMode,
+          ownerWidth,
+          ownerHeight,
+          hasDefiniteHeight);
     }
   }
 

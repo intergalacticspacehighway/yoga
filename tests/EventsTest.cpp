@@ -227,6 +227,40 @@ TEST_F(EventTest, layout_events_counts_cache_hits_multi_node_layout) {
   ASSERT_EQ(layoutData.cachedMeasures, 4);
 }
 
+TEST_F(EventTest, scroll_content_growth_does_not_measure_unchanged_rows) {
+  auto root = YGNodeNew();
+  YGNodeStyleSetOverflow(root, YGOverflowScroll);
+  auto content = YGNodeNew();
+  YGNodeInsertChild(root, content, 0);
+
+  const auto addRow = [&]() {
+    auto row = YGNodeNew();
+    YGNodeInsertChild(content, row, YGNodeGetChildCount(content));
+    auto box = YGNodeNew();
+    YGNodeStyleSetHeight(box, 20);
+    YGNodeInsertChild(row, box, 0);
+  };
+  const auto measuresAfterAddingRow = [&]() {
+    addRow();
+    YGNodeCalculateLayout(root, 100, 100, YGDirectionLTR);
+    return lastEvent()
+        .eventTestData<Event::LayoutPassEnd>()
+        .layoutData.measures;
+  };
+
+  addRow();
+  addRow();
+  YGNodeCalculateLayout(root, 100, 100, YGDirectionLTR);
+
+  // Only the content and the new row are measured, whatever the row count is
+  const auto measures = measuresAfterAddingRow();
+  ASSERT_EQ(measuresAfterAddingRow(), measures);
+  ASSERT_EQ(measuresAfterAddingRow(), measures);
+  ASSERT_FLOAT_EQ(YGNodeLayoutGetHeight(content), 100);
+
+  YGNodeFreeRecursive(root);
+}
+
 TEST_F(EventTest, layout_events_has_max_measure_cache) {
   auto root = YGNodeNew();
   auto a = YGNodeNew();

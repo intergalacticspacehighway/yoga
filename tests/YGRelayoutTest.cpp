@@ -565,3 +565,36 @@ TEST(YogaTest, percent_height_follows_owner_flex_direction) {
 
   YGConfigFree(config);
 }
+
+TEST(YogaTest, percent_min_height_in_scroll_content_follows_content_height) {
+  YGConfigRef config = YGConfigNew();
+  YGConfigSetErrata(config, YGErrataAll);
+  YGNodeRef root = YGNodeNewWithConfig(config);
+  YGNodeStyleSetOverflow(root, YGOverflowScroll);
+  YGNodeRef content = YGNodeNewWithConfig(config);
+  YGNodeInsertChild(root, content, 0);
+  YGNodeRef row = YGNodeNewWithConfig(config);
+  YGNodeInsertChild(content, row, 0);
+  YGNodeRef box = YGNodeNewWithConfig(config);
+  YGNodeStyleSetMinHeightPercent(box, 10);
+  YGNodeInsertChild(row, box, 0);
+  YGNodeRef boxContent = YGNodeNewWithConfig(config);
+  YGNodeStyleSetHeight(boxContent, 30);
+  YGNodeInsertChild(box, boxContent, 0);
+  YGNodeRef space = YGNodeNewWithConfig(config);
+  YGNodeStyleSetHeight(space, 170);
+  YGNodeInsertChild(content, space, 1);
+
+  YGNodeCalculateLayout(root, 100, 100, YGDirectionLTR);
+
+  // 10% of 200 is below the height of the box content
+  ASSERT_FLOAT_EQ(30, YGNodeLayoutGetHeight(row));
+
+  YGNodeStyleSetHeight(space, 370);
+  YGNodeCalculateLayout(root, 100, 100, YGDirectionLTR);
+
+  ASSERT_FLOAT_EQ(40, YGNodeLayoutGetHeight(row));
+
+  YGNodeFreeRecursive(root);
+  YGConfigFree(config);
+}
