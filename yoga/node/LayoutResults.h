@@ -8,6 +8,7 @@
 #pragma once
 
 #include <array>
+#include <optional>
 
 #include <yoga/YGMacros.h>
 #include <yoga/debug/AssertFatal.h>
@@ -63,6 +64,11 @@ struct LayoutResults {
   std::array<CachedMeasurement, MaxCachedMeasurements> cachedMeasurements = {};
 
   CachedMeasurement cachedLayout{};
+
+  // Whether the size of a row of scroll content is known not to depend on the
+  // available height. Computed on first use and, like `cachedMeasurements`,
+  // holds until the node, its config or its direction changes.
+  std::optional<bool> isIndependentOfAvailableHeight;
 
   Direction direction() const {
     return direction_;

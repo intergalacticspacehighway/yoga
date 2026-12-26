@@ -2910,6 +2910,16 @@ static bool isIndependentOfAvailableHeight(const yoga::Node* const node) {
   return true;
 }
 
+static inline bool isVerticalScrollContentChild(const yoga::Node* const node) {
+  const auto content = node->getOwner();
+  const auto scrollContainer =
+      content != nullptr ? content->getOwner() : nullptr;
+  return scrollContainer != nullptr &&
+      scrollContainer->style().overflow() == Overflow::Scroll &&
+      isColumn(scrollContainer->style().flexDirection()) &&
+      isColumn(content->style().flexDirection());
+}
+
 // The content of a vertical scroll container measures its children within its
 // own height, which changes when any child is added, removed or resized. An
 // unchanged child gives the same result for a larger height if it gave the same
@@ -2919,21 +2929,9 @@ static CachedMeasurement* findScrollContentChildMeasurement(
     const float availableWidth,
     const float availableHeight,
     const SizingMode widthSizingMode,
-    const SizingMode heightSizingMode,
     const float ownerWidth,
     const float ownerHeight,
     const bool hasDefiniteHeight) {
-  const auto content = node->getOwner();
-  const auto scrollContainer =
-      content != nullptr ? content->getOwner() : nullptr;
-  if (heightSizingMode != SizingMode::FitContent ||
-      scrollContainer == nullptr ||
-      scrollContainer->style().overflow() != Overflow::Scroll ||
-      !isColumn(scrollContainer->style().flexDirection()) ||
-      !isColumn(content->style().flexDirection())) {
-    return nullptr;
-  }
-
   // Keeps rounded heights on the safe side
   constexpr float kMinFreeSpace = 0.5f;
   const float margin =
@@ -2959,11 +2957,16 @@ static CachedMeasurement* findScrollContentChildMeasurement(
       fitContent = &measurement;
     }
   }
-  return fitContent != nullptr && yoga::isDefined(maxContentHeight) &&
-          yoga::inexactEquals(fitContent->computedHeight, maxContentHeight) &&
-          isIndependentOfAvailableHeight(node)
-      ? fitContent
-      : nullptr;
+  if (fitContent == nullptr || yoga::isUndefined(maxContentHeight) ||
+      !yoga::inexactEquals(fitContent->computedHeight, maxContentHeight)) {
+    return nullptr;
+  }
+
+  if (!layout.isIndependentOfAvailableHeight.has_value()) {
+    layout.isIndependentOfAvailableHeight =
+        isIndependentOfAvailableHeight(node);
+  }
+  return *layout.isIndependentOfAvailableHeight ? fitContent : nullptr;
 }
 
 bool calculateLayoutInternal(
@@ -3009,6 +3012,7 @@ bool calculateLayoutInternal(
   if (needToVisitNode) {
     // Invalidate the cached results.
     layout->nextCachedMeasurementsIndex = 0;
+    layout->isIndependentOfAvailableHeight.reset();
     layout->cachedLayout.availableWidth = -1;
     layout->cachedLayout.availableHeight = -1;
     layout->cachedLayout.widthSizingMode = SizingMode::MaxContent;
@@ -3108,13 +3112,14 @@ bool calculateLayoutInternal(
         break;
       }
     }
-    if (cachedResults == nullptr) {
+    if (cachedResults == nullptr &&
+        heightSizingMode == SizingMode::FitContent &&
+        isVerticalScrollContentChild(node)) {
       cachedResults = findScrollContentChildMeasurement(
           node,
           availableWidth,
           availableHeight,
           widthSizingMode,
-          heightSizingMode,
           ownerWidth,
           ownerHeight,
           hasDefiniteHeight);

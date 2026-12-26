@@ -598,3 +598,40 @@ TEST(YogaTest, percent_min_height_in_scroll_content_follows_content_height) {
   YGNodeFreeRecursive(root);
   YGConfigFree(config);
 }
+
+TEST(YogaTest, percent_min_height_added_to_measured_scroll_content_row) {
+  YGConfigRef config = YGConfigNew();
+  YGConfigSetErrata(config, YGErrataAll);
+  YGNodeRef root = YGNodeNewWithConfig(config);
+  YGNodeStyleSetOverflow(root, YGOverflowScroll);
+  YGNodeRef content = YGNodeNewWithConfig(config);
+  YGNodeInsertChild(root, content, 0);
+  YGNodeRef row = YGNodeNewWithConfig(config);
+  YGNodeInsertChild(content, row, 0);
+  YGNodeRef box = YGNodeNewWithConfig(config);
+  YGNodeInsertChild(row, box, 0);
+  YGNodeRef boxContent = YGNodeNewWithConfig(config);
+  YGNodeStyleSetHeight(boxContent, 30);
+  YGNodeInsertChild(box, boxContent, 0);
+  YGNodeRef space = YGNodeNewWithConfig(config);
+  YGNodeStyleSetHeight(space, 170);
+  YGNodeInsertChild(content, space, 1);
+
+  // The second layout reuses the measurement of the row
+  YGNodeCalculateLayout(root, 100, 100, YGDirectionLTR);
+  YGNodeStyleSetHeight(space, 180);
+  YGNodeCalculateLayout(root, 100, 100, YGDirectionLTR);
+  ASSERT_FLOAT_EQ(30, YGNodeLayoutGetHeight(row));
+
+  // 10% of 210 is below the height of the box content
+  YGNodeStyleSetMinHeightPercent(box, 10);
+  YGNodeCalculateLayout(root, 100, 100, YGDirectionLTR);
+  ASSERT_FLOAT_EQ(30, YGNodeLayoutGetHeight(row));
+
+  YGNodeStyleSetHeight(space, 370);
+  YGNodeCalculateLayout(root, 100, 100, YGDirectionLTR);
+  ASSERT_FLOAT_EQ(40, YGNodeLayoutGetHeight(row));
+
+  YGNodeFreeRecursive(root);
+  YGConfigFree(config);
+}
